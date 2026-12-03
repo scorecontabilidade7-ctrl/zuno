@@ -2929,11 +2929,11 @@ v.addEventListener("pointerleave",function(){st.style.setProperty("--mx",0);st.s
             <div><label>Nome *</label><input id="pfName" required oninput="profilePreview()"></div>
             <div><label>E-mail *</label><input id="pfEmail" type="email" required></div>
             <div><label>Telefone</label><input id="pfPhone"></div>
-            <div><label>Cargo</label><select id="pfJob" onchange="profilePreview()"><option value="">Selecione o cargo</option><option>Gestor de relacionamento</option><option>Consultor financeiro</option><option>CEO</option><option>Coordenador de Agendamentos</option><option>Assistente / Operacional</option></select></div>
+            <div><label>Cargo (definido pelo administrador)</label><select id="pfJob" disabled onchange="profilePreview()"><option value="">Selecione o cargo</option><option>Gestor de relacionamento</option><option>Consultor financeiro</option><option>CEO</option><option>Coordenador de Agendamentos</option><option>Assistente / Operacional</option></select></div>
             <div><label>Setor / departamento</label><input id="pfDept" oninput="profilePreview()"></div>
             <div><label>Equipe</label><input id="pfTeam"></div>
             <div><label>Status de disponibilidade</label><select id="pfStatus" onchange="profilePreview()"><option value="disponivel">Disponível</option><option value="ocupado">Ocupado</option><option value="reuniao">Em reunião</option><option value="ausente">Ausente</option></select></div>
-            <div><label>Permissão</label><input id="pfRole" disabled></div>
+            <div style="display:none"><input id="pfRole" disabled></div>
           </div>
           <div class="sec-title">Notificações</div>
           <label class="chk"><input type="checkbox" id="pfNotifReminder"> Lembretes de reuniões e tarefas</label>
@@ -4944,7 +4944,7 @@ function openProfile(){ openSystemTab("profile"); loadProfileForm(); }
 function loadProfileForm(){
   const u = currentUser(); if(!u) return;
   const g = k => document.getElementById(k);
-  g("pfName").value = u.name; g("pfEmail").value = u.email || ""; g("pfPhone").value = u.phone || ""; g("pfJob").value = u.job || "";
+  g("pfName").value = u.name; g("pfEmail").value = u.email || ""; g("pfPhone").value = u.phone || ""; g("pfJob").value = u.role || u.job || "";
   g("pfDept").value = u.dept || ""; g("pfTeam").value = u.team || ""; g("pfStatus").value = u.availability || "disponivel"; g("pfRole").value = u.role || "";
   const n = u.notif || {}; g("pfNotifReminder").checked = n.reminder !== false; g("pfNotifClosing").checked = n.closing !== false; g("pfNotifEmail").checked = !!n.email;
   g("pfPwOld").value = g("pfPwNew").value = g("pfPwNew2").value = ""; profilePhotoData = u.photo || "";
@@ -4982,7 +4982,7 @@ document.addEventListener("DOMContentLoaded",() => {
     if(profilePhotoData !== (u.photo || "")) changes.push("foto");
     if(newPw) changes.push("senha");
     if(!(await zAsk({title:"Salvar alterações",message:`Deseja salvar as alterações do perfil${changes.length ? " (" + changes.join(", ") + ")" : ""}?`,confirmLabel:"Salvar"}))) return;
-    Object.assign(u,{name:g("pfName").value.trim(),email,phone:g("pfPhone").value.trim(),job:g("pfJob").value.trim(),dept:g("pfDept").value.trim(),team:g("pfTeam").value.trim(),
+    Object.assign(u,{name:g("pfName").value.trim(),email,phone:g("pfPhone").value.trim(),job:(u.role||g("pfJob").value.trim()),dept:g("pfDept").value.trim(),team:g("pfTeam").value.trim(),
       availability:g("pfStatus").value,photo:profilePhotoData,notif:{reminder:g("pfNotifReminder").checked,closing:g("pfNotifClosing").checked,email:g("pfNotifEmail").checked}});
     if(newPw){ await window.ZR.zSetPass(u,newPw); u.mustChangePassword = false; try{ window.ZR.audit("senha.alterada","usuario",u.id,"Senha alterada pelo próprio usuário"); }catch(e){} }
     const i = list.findIndex(x => x.id === u.id); list[i] = u; saveUsers(list);
@@ -14745,7 +14745,7 @@ function userDialog(id){
         if(oldRole !== roleId){
           if(self){ toast("Você não pode alterar o próprio cargo.","error"); return false; }
           if(oldRole === "admin" && adminsActive().length <= 1){ toast("Não é possível rebaixar o único administrador ativo.","error"); return false; }
-          rec.roleId = roleId; rec.role = role.name; audit("usuario.cargo","usuario",rec.id,`${rec.name}: ${getRole(oldRole) ? getRole(oldRole).name : oldRole} → ${role.name}`);
+          rec.roleId = roleId; rec.role = role.name; rec.job = role.name; audit("usuario.cargo","usuario",rec.id,`${rec.name}: ${getRole(oldRole) ? getRole(oldRole).name : oldRole} → ${role.name}`);
         }
         Object.assign(rec,{name,email,phone:q("#euPhone").value.trim()}); saveUsers(list); audit("usuario.editado","usuario",rec.id,`Dados de ${rec.name} editados`);
       }else if(window.ZCLOUD_ON){
@@ -14815,6 +14815,7 @@ function wireUP(){
       if(u.roleId === "admin" && adminsActive().length <= 1) return toast("Não é possível excluir o único administrador.","error");
       if(hasHistory(u.id)) return toast("Este usuário tem histórico (reuniões, horas ou auditoria) e não pode ser excluído. Desative-o para preservar o histórico.","error");
       if(!(await ask({title:"Excluir usuário",message:`Excluir ${u.name} definitivamente? Esta ação não pode ser desfeita.`,confirmLabel:"Excluir",danger:true}))) return;
+      if(window.ZCLOUD_ON){ try{ await window.ZCLOUD.deleteUser(u.id); }catch(ex){ return toast("Não foi possível excluir: " + ex.message,"error"); } }
       saveUsers(list.filter(x => x.id !== u.id)); try{ window.zRevokeUsers([u]); }catch(e){} audit("usuario.excluido","usuario",u.id,`${u.name} excluído (sem histórico vinculado)`); toast("Usuário excluído."); return renderUP(); }
     if(t.id === "rlNew"){ if(!can("roles.manage")) return; const d = dlg("Novo cargo",`<div class="fgrid"><div style="grid-column:1/-1"><label>Nome do cargo *</label><input id="nrName"></div><div style="grid-column:1/-1"><label>Descrição</label><input id="nrDesc"></div><div style="grid-column:1/-1"><label>Copiar permissões de</label><select id="nrCopy">${loadRoles().filter(r => !r.locked).map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select></div></div>`,
       [{label:"Cancelar"},{label:"Criar",cls:"btn-primary",fn:(c,ov) => { const n = ov.querySelector("#nrName").value.trim(); if(!n){ toast("Informe o nome.","error"); return false; } const L = loadRoles(); if(L.some(r => r.name.toLowerCase() === n.toLowerCase())){ toast("Já existe um cargo com esse nome.","error"); return false; }
@@ -15537,7 +15538,7 @@ const T = {
     to:u => ({id:u.id,name:u.name || "—",email:u.email || null,role:u.role || "",role_id:u.roleId || "assist",active:u.status !== "inactive",
       must_change_password:!!u.mustChangePassword,comm_blocked:!!u.commBlocked,client_manager:!!u.clientManager,data:secret(u)}),
     from:r => Object.assign({availability:"disponivel",notif:{reminder:true,closing:true,email:false},phone:"",job:"",dept:"",team:"",photo:""},r.data || {},
-      {id:r.id,name:r.name,email:r.email || "",role:r.role || "",roleId:r.role_id,status:r.active === false ? "inactive" : "active",
+      {id:r.id,name:r.name,email:r.email || "",role:r.role || "",job:r.role || (r.data && r.data.job) || "",roleId:r.role_id,status:r.active === false ? "inactive" : "active",
        mustChangePassword:!!r.must_change_password,commBlocked:!!r.comm_blocked,clientManager:!!r.client_manager,passwordHash:"cloud"})},
   companies:{tbl:"zuno_companies",pk:"id",del:true,
     to:c => ({id:c.id,name:c.name || "(sem nome)",cnpj:c.cnpj || null,segment:c.segment || null,contact_name:c.contactName || null,contact_phone:c.contactPhone || null,
@@ -15791,14 +15792,20 @@ async function callAdmin(body){
   if(data && data.error) throw new Error(data.error);
   return data;
 }
-const createUser = o => callAdmin(Object.assign({action:"create"},o));
+const createUser = async o => {
+  const out = await callAdmin(Object.assign({action:"create"},o));
+  if(out && out.profile){ try{ const L = JSON.parse(localStorage.getItem("zuno_users_v1") || "[]"); const u = T.users.from(out.profile);
+    const i = L.findIndex(x => x.id === u.id); if(i >= 0) L[i] = u; else L.push(u); localStorage.setItem("zuno_users_v1",JSON.stringify(L)); }catch(e){} }
+  return out;
+};
+const deleteUser = userId => callAdmin({action:"delete",userId});
 const resetPassword = userId => callAdmin({action:"reset",userId});
 
 /* ---------- inicialização ---------- */
 function init(){
   if(!window.supabase || !window.supabase.createClient){ console.warn("[Zuno cloud] supabase-js indisponível"); return; }
   sb = window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:"zuno_sb_auth"}});
-  window.ZCLOUD = {sb,changePassword,invite,createUser,resetPassword,refresh,pushNow,checkRemote,get me(){ return me; }};
+  window.ZCLOUD = {sb,changePassword,invite,createUser,resetPassword,deleteUser,refresh,pushNow,checkRemote,get me(){ return me; }};
   (async () => {
     let sess = null; try{ sess = (await sb.auth.getSession()).data.session; }catch(e){}
     const hasLocal = !!localStorage.getItem(SESSK);
