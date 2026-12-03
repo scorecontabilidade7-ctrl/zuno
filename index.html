@@ -14717,6 +14717,7 @@ function renderUP(){
   ({users:upUsers,roles:upRoles,appr:upAppr,sec:upSec})[UP.tab]($("upBody"));
 }
 window.zUsersPermRender = renderUP;
+window.zUserDialog = userDialog;
 function upUsers(el){
   const L = loadUsers(), me = cu(), roles = loadRoles();
   el.innerHTML = `<div class="cn-filters"><button class="btn btn-primary" id="upNew">+ Novo usuário</button><span class="rb-note" style="margin:0">Senhas nunca são exibidas: o administrador só pode definir uma senha provisória (a pessoa troca no primeiro acesso).</span></div>
@@ -14748,10 +14749,14 @@ function userDialog(id){
         }
         Object.assign(rec,{name,email,phone:q("#euPhone").value.trim()}); saveUsers(list); audit("usuario.editado","usuario",rec.id,`Dados de ${rec.name} editados`);
       }else if(window.ZCLOUD_ON){
-        try{ await window.ZCLOUD.invite({name,email,roleId,commBlocked:false,clientManager:false}); }catch(ex){ toast("Não foi possível registrar o convite: " + ex.message,"error"); return false; }
-        audit("usuario.convite","usuario",email,`Convite registrado para ${name} (${email}) com o cargo ${role.name}`);
-        dlg("Convite registrado",`<p><b>${esc(name)}</b> (${esc(email)}) foi liberado como <b>${esc(role.name)}</b>.</p><p class="rb-note">Falta criar o acesso de login: no painel do Supabase, em <b>Authentication → Users → Add user</b>, cadastre este e-mail com uma <b>senha provisória</b> e marque “Auto Confirm User”. No primeiro acesso a pessoa será obrigada a trocar a senha, e o perfil é ativado automaticamente.</p>`,[{label:"Entendi",cls:"btn-primary"}]);
-        return;
+        let out; try{ out = await window.ZCLOUD.createUser({name,email,roleId,commBlocked:false,clientManager:false}); }catch(ex){ toast("Não foi possível criar o acesso: " + ex.message,"error"); return false; }
+        audit("usuario.criado","usuario",email,`${name} (${email}) criado com o cargo ${role.name}`);
+        const body = out.existing
+          ? `<p><b>${esc(name)}</b> (${esc(email)}) foi liberado como <b>${esc(role.name)}</b>.</p><p class="rb-note">Essa pessoa já tem login em outro sistema: ela entra no Zuno com o <b>mesmo e-mail e a mesma senha</b>. Nada foi alterado no login dela.</p>`
+          : `<p><b>${esc(name)}</b> (${esc(email)}) foi criado como <b>${esc(role.name)}</b>. Entregue o acesso por um canal seguro. <b>A senha não será exibida novamente.</b></p><div class="rb-pw"><input readonly value="${esc(out.password)}" id="cuPw"><button class="btn btn-outline btn-small" id="cuCp">Copiar</button></div><p class="rb-note">No primeiro acesso a pessoa será obrigada a trocar a senha.</p>`;
+        const d2 = dlg("Acesso criado",body,[{label:"Concluir",cls:"btn-primary"}],{sticky:true});
+        const cp = d2.q("#cuCp"); if(cp) cp.onclick = () => { try{ navigator.clipboard.writeText(out.password); toast("Senha copiada."); }catch(e){} };
+        renderUP(); return;
       }else{
         const pw = q("#euPw").value, iss = window.ZR.pwIssues(pw,{name,email}); if(iss.length){ toast("Senha provisória fraca: " + iss.join(", ") + ".","error"); return false; }
         const rec = {id:gid(),name,email,phone:q("#euPhone").value.trim(),job:role.name,dept:"",team:"",photo:"",availability:"disponivel",notif:{reminder:true,closing:true,email:false},status:"active",role:role.name,roleId,mustChangePassword:true,createdAt:new Date().toISOString(),createdBy:me.id};
@@ -14795,7 +14800,14 @@ function wireUP(){
       if(!(await ask({title:u.status === "inactive" ? "Ativar usuário" : "Desativar usuário",message:`${u.status === "inactive" ? "Reativar" : "Desativar"} ${u.name}? ${u.status === "inactive" ? "" : "O histórico é mantido e a pessoa deixa de conseguir entrar."}`,confirmLabel:"Confirmar"}))) return;
       u.status = u.status === "inactive" ? "active" : "inactive"; saveUsers(list); audit("usuario.status","usuario",u.id,`${u.name}: ${u.status === "inactive" ? "desativado" : "reativado"}`); toast("Status atualizado."); return renderUP(); }
     if(t.dataset.ur){ const list = loadUsers(), u = list.find(x => x.id === t.dataset.ur); if(!u) return;
-      if(window.ZCLOUD_ON){ dlg("Redefinir senha",`<p>Para redefinir a senha de <b>${esc(u.name)}</b>, abra o painel do Supabase em <b>Authentication → Users</b>, escolha a pessoa e use <b>Send password recovery</b> (ou defina uma nova senha). Depois peça para ela entrar e trocar a senha.</p>`,[{label:"Entendi",cls:"btn-primary"}]); return; }
+      if(window.ZCLOUD_ON){
+        if(!(await ask({title:"Redefinir senha",message:`Gerar uma nova senha provisória para ${u.name}? A senha atual deixa de valer e a troca será obrigatória no próximo acesso.`,confirmLabel:"Redefinir"}))) return;
+        let out; try{ out = await window.ZCLOUD.resetPassword(u.id); }catch(ex){ toast(ex.message,"error"); return; }
+        audit("senha.reset","usuario",u.id,`Senha provisória gerada para ${u.name}`);
+        const d3 = dlg("Senha provisória gerada",`<p>Entregue à pessoa por canal seguro. <b>Ela não será exibida novamente.</b></p><div class="rb-pw"><input readonly value="${esc(out.password)}" id="rpPw"><button class="btn btn-outline btn-small" id="rpCp">Copiar</button></div>`,[{label:"Concluir",cls:"btn-primary"}],{sticky:true});
+        d3.q("#rpCp").onclick = () => { try{ navigator.clipboard.writeText(out.password); toast("Senha copiada."); }catch(e){} };
+        return;
+      }
       if(!(await ask({title:"Redefinir senha",message:`Gerar uma nova senha provisória para ${u.name}? A senha atual deixa de valer e a troca será obrigatória no próximo acesso.`,confirmLabel:"Redefinir"}))) return;
       const pw = genTemp(); await window.ZR.zSetPass(u,pw); u.mustChangePassword = true; saveUsers(list); audit("senha.reset","usuario",u.id,`Senha provisória gerada para ${u.name}`);
       dlg("Senha provisória gerada",`<p>Entregue à pessoa por canal seguro. <b>Ela não será exibida novamente.</b></p><div class="rb-pw"><input readonly value="${pw}" id="rpPw"><button class="btn btn-outline btn-small" id="rpCp">Copiar</button></div>`,[{label:"Concluir",cls:"btn-primary"}]).q("#rpCp").onclick = () => { try{ navigator.clipboard.writeText(pw); toast("Copiado."); }catch(x){ $("rpPw").select(); } }; return renderUP(); }
@@ -15772,11 +15784,21 @@ async function invite(o){
   if(error) throw new Error(error.message);
 }
 
+/* ---------- administração de logins (função segura no servidor) ---------- */
+async function callAdmin(body){
+  const {data,error} = await sb.functions.invoke("zuno-admin-users",{body});
+  if(error){ let msg = error.message || "Falha ao chamar o servidor."; try{ const j = await error.context.json(); if(j && j.error) msg = j.error; }catch(e){} throw new Error(msg); }
+  if(data && data.error) throw new Error(data.error);
+  return data;
+}
+const createUser = o => callAdmin(Object.assign({action:"create"},o));
+const resetPassword = userId => callAdmin({action:"reset",userId});
+
 /* ---------- inicialização ---------- */
 function init(){
   if(!window.supabase || !window.supabase.createClient){ console.warn("[Zuno cloud] supabase-js indisponível"); return; }
   sb = window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:"zuno_sb_auth"}});
-  window.ZCLOUD = {sb,changePassword,invite,refresh,pushNow,checkRemote,get me(){ return me; }};
+  window.ZCLOUD = {sb,changePassword,invite,createUser,resetPassword,refresh,pushNow,checkRemote,get me(){ return me; }};
   (async () => {
     let sess = null; try{ sess = (await sb.auth.getSession()).data.session; }catch(e){}
     const hasLocal = !!localStorage.getItem(SESSK);
